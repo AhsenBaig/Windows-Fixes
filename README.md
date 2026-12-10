@@ -1,12 +1,36 @@
 # Windows-Fixes
 
-A collection of automated PowerShell scripts to fix common Windows update and system repair errors.
+A collection of automated PowerShell scripts to fix common Windows Update, DISM and network adapter problems.
 
 [![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-blue.svg)](https://github.com/PowerShell/PowerShell)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![CI](https://github.com/AhsenBaig/Windows-Fixes/workflows/PowerShell%20CI/badge.svg)](https://github.com/AhsenBaig/Windows-Fixes/actions)
 
-## 🚀 Quick Start
+## ⬇️ For everyone (no coding needed)
+
+**Option A: download and double-click**
+1. Go to the [latest release](https://github.com/AhsenBaig/Windows-Fixes/releases/latest) and download
+   **WindowsFixes-x.y.z.zip**.
+2. Right-click the zip > **Extract All**.
+3. Double-click **WindowsFixes.cmd** and click **Yes** when Windows asks for Administrator rights.
+4. A menu shows each fix with a short description. Type **Y** for the ones you want.
+
+**Option B: one line in PowerShell**
+
+Open **PowerShell** (Start menu > type *PowerShell* > Enter) and paste:
+
+```powershell
+irm https://github.com/AhsenBaig/Windows-Fixes/releases/latest/download/install.ps1 | iex
+```
+
+This downloads the latest release to `%LOCALAPPDATA%\WindowsFixes`, checks its SHA-256 checksum,
+and opens the same menu. Run it again any time to update.
+
+> Not sure whether the network fix applies to you? It only acts when Windows has logged that an
+> adapter failed to start, and it tells you when there is nothing to do. For a read-only report,
+> run `.\src\Fix_NicBootFailure.ps1 -Diagnose` from the extracted folder.
+
+## 🚀 Quick Start (PowerShell users)
 
 ### Option 1: Run Individual Fix Scripts
 
@@ -16,6 +40,10 @@ A collection of automated PowerShell scripts to fix common Windows update and sy
 
 # Fix Windows Update error 0x80244018
 .\src\Fix_0x80244018.ps1
+
+# Fix a network adapter (any brand) that fails to start after boot or sleep
+.\src\Fix_NicBootFailure.ps1 -Diagnose   # read-only report first
+.\src\Fix_NicBootFailure.ps1
 ```
 
 ### Option 2: Use the Wrapper Script
@@ -45,7 +73,8 @@ Import-Module .\WindowsFixes.psm1
 # Use module functions
 Invoke-Fix0x800f0915 -DryRun
 Invoke-Fix0x80244018
-Get-AvailableFixes
+Invoke-FixNicBootFailure -Diagnose
+Get-AvailableFix
 ```
 
 ## 📋 Available Fixes
@@ -117,6 +146,50 @@ Interactive repair workflow with:
 8. Verifies proxy settings
 9. Optionally reboots the system
 
+### Fix_NicBootFailure.ps1
+**Network adapter fails to start after boot or sleep - any vendor**
+
+Symptom: after a boot or resume from sleep, the wired or Wi-Fi adapter has no network until you
+disable and re-enable it in Device Manager. Windows logs the failure, for example Intel
+`e1cexpress` Event 24 *"Unable to start the network adapter"*, Kernel-PnP Event 411, or a Code 10
+in Device Manager. It is usually a timing race between the driver and the network chip's power-up,
+and it affects older Intel (82579, I217/I218/I219), Realtek, Killer and USB adapters.
+
+- ✅ Works with any brand: finds affected adapters from the event log, not from a list of models
+- ✅ `-Diagnose` read-only report (driver, failures per boot, failed resumes from sleep)
+- ✅ Does nothing on machines without failures (safe in `Run-AllFixes -All`)
+- ✅ Dry-run and Force modes; `-Uninstall` restores the original settings
+- ✅ Self-healing watchdog that only acts on a logged failure (an unplugged cable never triggers it), max 3 resets
+
+**Usage:**
+```powershell
+.\src\Fix_NicBootFailure.ps1 -Diagnose               # report only, no admin needed
+.\src\Fix_NicBootFailure.ps1 -DryRun                 # preview changes
+.\src\Fix_NicBootFailure.ps1                         # apply (prompts once)
+.\src\Fix_NicBootFailure.ps1 -AdapterName Ethernet   # target a specific adapter
+.\src\Fix_NicBootFailure.ps1 -Uninstall              # remove watchdog, restore settings
+```
+
+**What it does:**
+1. Turns off the adapter's power-saving features that cause this, where the driver offers them:
+   Energy Efficient Ethernet (`*EEE`, Intel `EEELinkAdvertisement`), Intel Reduce Speed On Power
+   Down / System Idle Power Saver / Ultra Low Power, Realtek Green Ethernet / Advanced EEE / Power
+   Saving Mode / Gigabit Lite, Killer auto power save, and USB selective suspend
+2. Stops Windows from powering the adapter off (`PnPCapabilities = 24`)
+3. Saves every original value in `C:\ProgramData\WindowsFixes\NicWatchdog\config.json`
+4. Installs SYSTEM scheduled task **NIC Boot Watchdog**, triggered at startup, on resume from
+   sleep, and when the adapter's driver logs an error. If the adapter failed to start, it disables
+   and re-enables the adapter until it is Up
+5. Logs to `C:\ProgramData\WindowsFixes\NicWatchdog\watchdog.log`
+
+**Options:** `-Days` (how far back to look, default 30), `-SkipPowerSettings` (watchdog only),
+`-TreatDisconnectedAsFailure` (also reset an adapter that is just "Disconnected"; only for a
+desktop whose cable is always plugged in and whose driver logs nothing).
+
+**Root-cause fixes** (the watchdog only hides the symptom): a newer driver from the chipset
+vendor, a BIOS/UEFI update, and fixing failed resumes from sleep. Each failed resume becomes a cold
+boot, which is when adapters fail. `-Diagnose` shows how many there were.
+
 ## 🛠️ Requirements
 
 - **Windows 10/11** (or Windows Server 2016+)
@@ -147,7 +220,7 @@ The `WindowsFixes.psm1` module provides a clean interface to all fixes:
 Import-Module .\WindowsFixes.psm1
 
 # List available fixes
-Get-AvailableFixes
+Get-AvailableFix
 
 # Run specific fixes
 Invoke-Fix0x800f0915 -Force
@@ -200,7 +273,26 @@ Invoke-ScriptAnalyzer -Path .\WindowsFixes.psm1
 Invoke-ScriptAnalyzer -Path .\Run-AllFixes.ps1
 ```
 
-The repository includes a GitHub Actions workflow that automatically lints all PowerShell scripts on every push and pull request.
+Run the Pester tests (Pester 5+):
+
+```powershell
+Install-Module Pester -MinimumVersion 5.5 -Scope CurrentUser -Force -SkipPublisherCheck
+Invoke-Pester ./tests -Output Detailed
+```
+
+GitHub Actions (`.github/workflows/powershell-ci.yml`) lints every script and runs the Pester tests
+under both Windows PowerShell 5.1 and PowerShell 7 on every push and pull request.
+
+## 🚢 Releasing (maintainers)
+
+`.github/workflows/release.yml` builds the download that non-developers use:
+
+- **Actions > Release > Run workflow** and enter a version such as `1.2.0`, **or**
+- push a tag: `git tag v1.2.0 && git push origin v1.2.0`
+
+The workflow runs CI first, stamps the version into `WindowsFixes.psd1`, and publishes a GitHub
+Release with `WindowsFixes-<version>.zip`, its `.sha256` checksum, and `install.ps1`, which serves
+the one-line install. The latest release is what `releases/latest/download/install.ps1` serves.
 
 ## 🔒 Security
 
@@ -219,8 +311,10 @@ Contributions are welcome! Please:
 2. Create a feature branch
 3. Follow existing code style
 4. Test your changes thoroughly
-5. Ensure scripts pass PSScriptAnalyzer
-6. Submit a pull request
+5. Ensure scripts pass PSScriptAnalyzer and `Invoke-Pester ./tests`
+6. New fixes go in `src/Fix_<Name>.ps1` with a `.SYNOPSIS`, plus a matching `Invoke-Fix<Name>`
+   function in `WindowsFixes.psm1` and `WindowsFixes.psd1` (the tests check both)
+7. Submit a pull request
 
 ## 📄 License
 

@@ -114,8 +114,7 @@ if ($All) {
         Write-Info "Running $($script.Name)..."
         try {
             # Check if script supports -Force parameter
-            $scriptContent = Get-Content $script.FullName -Raw
-            if ($scriptContent -match 'param\s*\([^)]*\[switch\]\$Force') {
+            if ((Get-Command $script.FullName).Parameters.ContainsKey('Force')) {
                 & $script.FullName -Force
             } else {
                 & $script.FullName
@@ -136,8 +135,7 @@ if ($DryRun) {
     foreach ($script in $fixScripts) {
         Write-Info "Would run: $($script.Name)"
         # Check if script supports DryRun parameter
-        $scriptContent = Get-Content $script.FullName -Raw
-        if ($scriptContent -match '\$DryRun') {
+        if ((Get-Command $script.FullName).Parameters.ContainsKey('DryRun')) {
             try {
                 & $script.FullName -DryRun
                 Write-Success "Dry-run completed for $($script.Name)"
@@ -160,6 +158,10 @@ Write-Information "" -InformationAction Continue
 
 $selectedScripts = @()
 foreach ($script in $fixScripts) {
+    $help = Get-Help $script.FullName -ErrorAction SilentlyContinue
+    if ($help -and $help.Synopsis -and $help.Synopsis -notmatch [regex]::Escape($script.Name)) {
+        Write-Information "`n$($script.BaseName): $($help.Synopsis.Trim())" -InformationAction Continue
+    }
     $choice = Read-Host "Run $($script.Name)? (Y/N)"
     if ($choice -eq 'Y' -or $choice -eq 'y') {
         $selectedScripts += $script
