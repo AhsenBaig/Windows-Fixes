@@ -44,6 +44,9 @@ and opens the same menu. Run it again any time to update.
 # Fix a network adapter (any brand) that fails to start after boot or sleep
 .\src\Fix_NicBootFailure.ps1 -Diagnose   # read-only report first
 .\src\Fix_NicBootFailure.ps1
+
+# PC reboots instead of waking from sleep - read-only report first
+.\src\Fix_SleepResumeFailure.ps1
 ```
 
 ### Option 2: Use the Wrapper Script
@@ -74,6 +77,7 @@ Import-Module .\WindowsFixes.psm1
 Invoke-Fix0x800f0915 -DryRun
 Invoke-Fix0x80244018
 Invoke-FixNicBootFailure -Diagnose
+Invoke-FixSleepResumeFailure
 Get-AvailableFix
 ```
 
@@ -189,6 +193,36 @@ desktop whose cable is always plugged in and whose driver logs nothing).
 **Root-cause fixes** (the watchdog only hides the symptom): a newer driver from the chipset
 vendor, a BIOS/UEFI update, and fixing failed resumes from sleep. Each failed resume becomes a cold
 boot, which is when adapters fail. `-Diagnose` shows how many there were.
+
+### Fix_SleepResumeFailure.ps1
+**PC reboots or stays dead instead of waking from sleep**
+
+Symptom: you put the PC to sleep and, when you wake it, it boots from scratch (open apps are gone)
+or never comes back. The System log shows Kernel-Power Event 41 with `SleepInProgress` set: the PC
+reset or lost power while asleep. Each failed wake is a cold boot, which can trigger other
+boot-time problems (see `Fix_NicBootFailure.ps1`).
+
+- ✅ Read-only by default: no changes unless you ask for them
+- ✅ Counts failed vs successful wakes and crashes during sleep/resume
+- ✅ Lists devices in an error state and disabled add-in hardware (likely culprits)
+- ✅ Checks the hypervisor / Memory Integrity, wake-capable devices, sleep states and BIOS age
+- ✅ Recommendations, most likely cause first
+- ✅ Optional, reversible changes with `-Undo`
+
+**Usage:**
+```powershell
+.\src\Fix_SleepResumeFailure.ps1                                # report + recommendations
+.\src\Fix_SleepResumeFailure.ps1 -DisableFailedDevices -DryRun  # preview
+.\src\Fix_SleepResumeFailure.ps1 -DisableFailedDevices          # disable devices in an error state
+.\src\Fix_SleepResumeFailure.ps1 -DisableSleep                   # last resort: sleep timeout = Never
+.\src\Fix_SleepResumeFailure.ps1 -Undo                           # re-enable devices, restore timeouts
+```
+
+**Typical causes, roughly in order:** an add-in card the board does not support (for example a
+Thunderbolt card on a board without a Thunderbolt header). A device disabled in Windows still takes
+part in sleep, so remove the card to rule it out. Other causes: a driver crashing on resume, the
+Windows hypervisor (Hyper-V / WSL2 / Memory Integrity) on older platforms, and old BIOS, chipset or
+graphics firmware. Changes are recorded in `C:\ProgramData\WindowsFixes\SleepResume\state.json`.
 
 ## 🛠️ Requirements
 

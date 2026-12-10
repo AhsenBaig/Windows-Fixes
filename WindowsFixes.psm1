@@ -127,6 +127,40 @@ function Invoke-FixNicBootFailure {
 
 <#
 .SYNOPSIS
+    Diagnoses a PC that does not wake from sleep, with optional reversible mitigations
+
+.DESCRIPTION
+    Read-only report by default: failed vs successful resumes, crashes during resume, devices in
+    an error state, hypervisor/HVCI status and recommendations. -DisableFailedDevices and
+    -DisableSleep make reversible changes; -Undo reverts them.
+
+.EXAMPLE
+    Invoke-FixSleepResumeFailure
+
+.EXAMPLE
+    Invoke-FixSleepResumeFailure -DisableFailedDevices -DryRun
+#>
+function Invoke-FixSleepResumeFailure {
+    [CmdletBinding()]
+    param(
+        [int]$Days = 30,
+        [switch]$DisableFailedDevices,
+        [switch]$DisableSleep,
+        [switch]$Undo,
+        [switch]$DryRun,
+        [switch]$Force
+    )
+
+    $fixScript = Join-Path $scriptPath "src\Fix_SleepResumeFailure.ps1"
+    if (Test-Path $fixScript) {
+        & $fixScript @PSBoundParameters
+    } else {
+        Write-Error "Fix script not found: $fixScript"
+    }
+}
+
+<#
+.SYNOPSIS
     Gets available fix scripts
     
 .DESCRIPTION
@@ -169,5 +203,6 @@ Export-ModuleMember -Function @(
     'Invoke-Fix0x800f0915',
     'Invoke-Fix0x80244018',
     'Invoke-FixNicBootFailure',
+    'Invoke-FixSleepResumeFailure',
     'Get-AvailableFix'
 )

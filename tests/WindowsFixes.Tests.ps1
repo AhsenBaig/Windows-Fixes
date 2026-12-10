@@ -129,6 +129,51 @@ Describe 'Fix_NicBootFailure.ps1' {
     }
 }
 
+Describe 'Sleep analysis logic' {
+    BeforeAll {
+        . (Join-Path $repoRoot 'src\helpers\SleepAnalysis.ps1')
+        function Get-TestEvidence([hashtable]$Override) {
+            $base = @{ Boots = 20; FailedResumes = 0; ResumeBugchecks = 0; SuccessfulResumes = 10; ErrorDevices = @()
+                       HypervisorPresent = $false; HvciRunning = $false; BiosAgeYears = 1; AvailableStates = 'Standby (S3)' }
+            foreach ($k in $Override.Keys) { $base[$k] = $Override[$k] }
+            [PSCustomObject]$base
+        }
+    }
+
+    It 'maps SleepInProgress values to sleep states' {
+        ConvertTo-SleepStateName 4 | Should -Be 'S3 (sleep)'
+        ConvertTo-SleepStateName 5 | Should -Be 'S4 (hibernate)'
+        ConvertTo-SleepStateName 0 | Should -Be 'None'
+    }
+    It 'reports healthy sleep when nothing failed' {
+        $r = Get-SleepRecommendation -Evidence (Get-TestEvidence @{})
+        $r.Count | Should -Be 1
+        $r[0] | Should -Match 'healthy'
+    }
+    It 'computes the failure rate' {
+        $r = Get-SleepRecommendation -Evidence (Get-TestEvidence @{ FailedResumes = 19; SuccessfulResumes = 1 })
+        $r[0] | Should -Match '19 failed vs 1 successful.*95%'
+    }
+    It 'names devices in an error state' {
+        $dev = [PSCustomObject]@{ FriendlyName = 'Thunderbolt Controller'; Class = 'System' }
+        $r = Get-SleepRecommendation -Evidence (Get-TestEvidence @{ FailedResumes = 3; ErrorDevices = @($dev) })
+        ($r -join "`n") | Should -Match 'Thunderbolt Controller'
+    }
+    It 'flags crashes, the hypervisor and an old BIOS' {
+        $r = (Get-SleepRecommendation -Evidence (Get-TestEvidence @{ FailedResumes = 3; ResumeBugchecks = 2; HypervisorPresent = $true; HvciRunning = $true; BiosAgeYears = 14 })) -join "`n"
+        $r | Should -Match 'bugcheck'
+        $r | Should -Match 'hypervisorlaunchtype off'
+        $r | Should -Match 'HVCI on'
+        $r | Should -Match '14 years old'
+    }
+}
+
+Describe 'Fix_SleepResumeFailure.ps1' {
+    It 'report mode runs read-only without errors' {
+        { & (Join-Path $repoRoot 'src\Fix_SleepResumeFailure.ps1') -Days 7 6>$null } | Should -Not -Throw
+    }
+}
+
 Describe 'Distribution files' {
     It 'WindowsFixes.cmd launches Run-AllFixes.ps1' {
         Get-Content (Join-Path $repoRoot 'WindowsFixes.cmd') -Raw | Should -Match 'Run-AllFixes\.ps1'
