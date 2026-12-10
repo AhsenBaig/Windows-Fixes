@@ -117,6 +117,16 @@ function Get-AdapterService([string]$InstanceId) {
     } catch { $null }
 }
 
+function Get-SystemEvent {
+    # Get-WinEvent throws (even with SilentlyContinue) when a provider is not registered,
+    # e.g. a driver service that never logs events. Treat that, and "no events", as empty.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [hashtable]$Filter, [int]$MaxEvents = 0)
+    $p = @{ FilterHashtable = $Filter; ErrorAction = 'Stop' }
+    if ($MaxEvents -gt 0) { $p.MaxEvents = $MaxEvents }
+    try { @(Get-WinEvent @p) } catch { @() }
+}
+
 function Get-AdapterClassKey([string]$InterfaceGuid) {
     # The adapter's driver key under the Network class, where PnPCapabilities lives.
     $class = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}'
@@ -131,10 +141,10 @@ function Get-AdapterReport {
     param([int]$LookbackDays)
 
     $start = (Get-Date).AddDays(-$LookbackDays)
-    $pnp411 = @(Get-WinEvent -FilterHashtable @{
+    $pnp411 = @(Get-SystemEvent -Filter @{
         LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-PnP'; Id = 411; StartTime = $start
     } -ErrorAction SilentlyContinue)
-    $boots = @(Get-WinEvent -FilterHashtable @{
+    $boots = @(Get-SystemEvent -Filter @{
         LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-General'; Id = 12; StartTime = $start
     } -ErrorAction SilentlyContinue).Count
 
@@ -142,7 +152,7 @@ function Get-AdapterReport {
         $service = Get-AdapterService $nic.PnPDeviceID
         $driverErrors = @()
         if ($service) {
-            $driverErrors = @(Get-WinEvent -FilterHashtable @{
+            $driverErrors = @(Get-SystemEvent -Filter @{
                 LogName = 'System'; ProviderName = $service; Level = 1, 2; StartTime = $start
             } -ErrorAction SilentlyContinue)
         }
@@ -188,7 +198,7 @@ if ($Diagnose) {
         Out-String
     Write-Information $table -InformationAction Continue
 
-    $unexpected = @(Get-WinEvent -FilterHashtable @{
+    $unexpected = @(Get-SystemEvent -Filter @{
         LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-Power'; Id = 41; StartTime = (Get-Date).AddDays(-$Days)
     } -ErrorAction SilentlyContinue).Count
     Write-Info "Unexpected shutdowns / failed resumes (Kernel-Power 41) in the last $Days days: $unexpected"

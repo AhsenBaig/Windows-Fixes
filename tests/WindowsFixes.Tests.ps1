@@ -66,6 +66,11 @@ Describe 'NIC watchdog decision logic' {
         . (Join-Path $repoRoot 'src\helpers\NicWatchdog.ps1')
     }
 
+    It 'treats an unregistered event provider as no events instead of throwing' {
+        { Get-SystemEvent -Filter @{ LogName = 'System'; ProviderName = 'no-such-driver-svc'; Level = 1, 2 } -MaxEvents 1 } |
+            Should -Not -Throw
+        @(Get-SystemEvent -Filter @{ LogName = 'System'; ProviderName = 'no-such-driver-svc' }).Count | Should -Be 0
+    }
     It 'leaves a healthy adapter alone' {
         Get-NicResetDecision -AdapterStatus 'Up' -PnpStatus 'OK' -FailureLogged $true -TreatNotUpAsFailure $true |
             Should -Be 'Healthy'

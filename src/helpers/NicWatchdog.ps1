@@ -29,6 +29,16 @@ if (-not $ConfigPath) {
     $ConfigPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'config.json'
 }
 
+function Get-SystemEvent {
+    # Get-WinEvent throws (even with SilentlyContinue) when a provider is not registered,
+    # e.g. a driver service that never logs events. Treat that, and "no events", as empty.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [hashtable]$Filter, [int]$MaxEvents = 0)
+    $p = @{ FilterHashtable = $Filter; ErrorAction = 'Stop' }
+    if ($MaxEvents -gt 0) { $p.MaxEvents = $MaxEvents }
+    try { @(Get-WinEvent @p) } catch { @() }
+}
+
 function Get-NicResetDecision {
     <#
     .SYNOPSIS
@@ -67,12 +77,12 @@ function Test-NicFailureLogged {
     )
 
     if ($Service) {
-        $driverErr = Get-WinEvent -FilterHashtable @{
+        $driverErr = Get-SystemEvent -Filter @{
             LogName = 'System'; ProviderName = $Service; Level = 1, 2; StartTime = $Since
         } -MaxEvents 1 -ErrorAction SilentlyContinue
         if ($driverErr) { return $true }
     }
-    $pnp = Get-WinEvent -FilterHashtable @{
+    $pnp = Get-SystemEvent -Filter @{
         LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-PnP'; Id = 411; StartTime = $Since
     } -ErrorAction SilentlyContinue
     foreach ($e in $pnp) {
