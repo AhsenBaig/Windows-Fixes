@@ -27,3 +27,6 @@ TestResults/
 
 # PowerShell module build artifacts
 *.nupkg
+
+# Release build output
+dist/

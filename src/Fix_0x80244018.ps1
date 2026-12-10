@@ -1,4 +1,16 @@
-# 0x80244018
+<#
+.SYNOPSIS
+    Windows Update error 0x80244018 - interactive repair (DISM/SFC, update services, cache reset)
+
+.DESCRIPTION
+    Prompts before each step: DISM and SFC scans, restart Windows Update services and rename the
+    SoftwareDistribution / catroot2 folders, remove the ThresholdOptedIn registry entry (backed
+    up first), check BITS, check proxy settings, and optionally reboot.
+
+.NOTES
+    Author: Ahsen Baig
+    Repository: Windows-Fixes
+#>
 
 # Function to backup a registry entry if it exists
 Function Backup-ThresholdOptedIn {

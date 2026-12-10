@@ -88,6 +88,45 @@ function Invoke-Fix0x80244018 {
 
 <#
 .SYNOPSIS
+    Fixes a network adapter (any vendor) that fails to start after boot or sleep
+
+.DESCRIPTION
+    Finds adapters whose driver logged start failures, turns off their known power-saving
+    features, and installs a SYSTEM scheduled task that disables/re-enables an adapter only
+    when it failed to start. Use -Diagnose for a read-only report.
+
+.EXAMPLE
+    Invoke-FixNicBootFailure -Diagnose
+
+.EXAMPLE
+    Invoke-FixNicBootFailure -DryRun
+
+.EXAMPLE
+    Invoke-FixNicBootFailure -Uninstall
+#>
+function Invoke-FixNicBootFailure {
+    [CmdletBinding()]
+    param(
+        [switch]$Diagnose,
+        [string[]]$AdapterName,
+        [int]$Days = 30,
+        [switch]$TreatDisconnectedAsFailure,
+        [switch]$SkipPowerSettings,
+        [switch]$DryRun,
+        [switch]$Force,
+        [switch]$Uninstall
+    )
+
+    $fixScript = Join-Path $scriptPath "src\Fix_NicBootFailure.ps1"
+    if (Test-Path $fixScript) {
+        & $fixScript @PSBoundParameters
+    } else {
+        Write-Error "Fix script not found: $fixScript"
+    }
+}
+
+<#
+.SYNOPSIS
     Gets available fix scripts
     
 .DESCRIPTION
@@ -129,5 +168,6 @@ function Get-AvailableFix {
 Export-ModuleMember -Function @(
     'Invoke-Fix0x800f0915',
     'Invoke-Fix0x80244018',
+    'Invoke-FixNicBootFailure',
     'Get-AvailableFix'
 )

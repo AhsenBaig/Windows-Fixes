@@ -1,0 +1,102 @@
+name: Release
+
+# Publishes a ready-to-run download for non-developers.
+#   - Push a tag like v1.2.0, or
+#   - Actions > Release > Run workflow, and type a version (the tag is created for you).
+# The release gets: WindowsFixes-<version>.zip (+ .sha256) and install.ps1 for the one-line install.
+
+on:
+  push:
+    tags: [ 'v*.*.*' ]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, e.g. 1.2.0'
+        required: true
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/powershell-ci.yml
+    permissions:
+      contents: read
+
+  release:
+    needs: ci
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Work out version
+      id: ver
+      shell: pwsh
+      env:
+        INPUT_VERSION: ${{ github.event.inputs.version }}
+      run: |
+        $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { $env:INPUT_VERSION }
+        $v = $v.Trim().TrimStart('v')
+        if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Version '$v' is not MAJOR.MINOR.PATCH" }
+        "version=$v" >> $env:GITHUB_OUTPUT
+        "tag=v$v"    >> $env:GITHUB_OUTPUT
+
+    - name: Build package
+      shell: pwsh
+      env:
+        VERSION: ${{ steps.ver.outputs.version }}
+      run: |
+        $stage = "dist/WindowsFixes"
+        New-Item -ItemType Directory -Force $stage | Out-Null
+        $files = 'README.md', 'LICENSE', 'Run-AllFixes.ps1', 'WindowsFixes.cmd',
+                 'WindowsFixes.psm1', 'WindowsFixes.psd1', 'install.ps1'
+        Copy-Item $files $stage
+        Copy-Item src $stage -Recurse
+
+        # Stamp the version into the shipped manifest.
+        $psd1 = Join-Path $stage 'WindowsFixes.psd1'
+        (Get-Content $psd1 -Raw) -replace "ModuleVersion\s*=\s*'[^']*'", "ModuleVersion     = '$env:VERSION'" |
+            Set-Content $psd1 -Encoding UTF8
+        Test-ModuleManifest $psd1 | Format-List Name, Version
+
+        $zip = "dist/WindowsFixes-$env:VERSION.zip"
+        Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
+        $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+        "$hash  WindowsFixes-$env:VERSION.zip" | Set-Content "$zip.sha256" -Encoding ascii
+        Copy-Item install.ps1 dist/install.ps1
+        Get-ChildItem dist -File | Format-Table Name, Length
+
+    - name: Create GitHub release
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ steps.ver.outputs.tag }}
+        VERSION: ${{ steps.ver.outputs.version }}
+      run: |
+        $notes = @"
+        ## Download and run (no coding needed)
+
+        **Option A - double-click**
+        1. Download **WindowsFixes-$env:VERSION.zip** below and extract it (right-click > Extract All).
+        2. Double-click **WindowsFixes.cmd** and allow the Administrator prompt.
+        3. Answer Y/N for each fix in the menu.
+
+        **Option B - one line in PowerShell**
+        ``````powershell
+        irm https://github.com/${{ github.repository }}/releases/latest/download/install.ps1 | iex
+        ``````
+
+        Checksum: see WindowsFixes-$env:VERSION.zip.sha256.
+        "@
+        Set-Content notes.md $notes -Encoding UTF8
+
+        $assets = @("dist/WindowsFixes-$env:VERSION.zip", "dist/WindowsFixes-$env:VERSION.zip.sha256", 'dist/install.ps1')
+        gh release create $env:TAG @assets --title "Windows-Fixes $env:TAG" --notes-file notes.md --generate-notes --target $env:GITHUB_SHA
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

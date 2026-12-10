@@ -6,6 +6,7 @@ on:
   pull_request:
     branches: [ main, develop ]
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   lint-and-test:
@@ -75,6 +76,40 @@ jobs:
             exit 0
         }
         
+    - name: Run Pester tests
+      shell: pwsh
+      run: |
+        Install-Module Pester -MinimumVersion 5.5 -Force -Scope CurrentUser -SkipPublisherCheck
+        $cfg = New-PesterConfiguration
+        $cfg.Run.Path = './tests'
+        $cfg.Run.Exit = $true
+        $cfg.Output.Verbosity = 'Detailed'
+        $cfg.TestResult.Enabled = $true
+        $cfg.TestResult.OutputPath = 'TestResults/pester-pwsh.xml'
+        Invoke-Pester -Configuration $cfg
+
+    - name: Run Pester tests (Windows PowerShell 5.1)
+      shell: powershell
+      run: |
+        Install-PackageProvider NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser | Out-Null
+        Install-Module Pester -MinimumVersion 5.5 -Force -Scope CurrentUser -SkipPublisherCheck
+        Import-Module Pester -MinimumVersion 5.5
+        $cfg = New-PesterConfiguration
+        $cfg.Run.Path = './tests'
+        $cfg.Run.Exit = $true
+        $cfg.Output.Verbosity = 'Detailed'
+        $cfg.TestResult.Enabled = $true
+        $cfg.TestResult.OutputPath = 'TestResults/pester-ps51.xml'
+        Invoke-Pester -Configuration $cfg
+
+    - name: Upload test results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: pester-results
+        path: TestResults/
+        if-no-files-found: ignore
+
     - name: Test Module Import
       shell: pwsh
       run: |
