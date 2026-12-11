@@ -107,12 +107,24 @@ function Invoke-NicWatchdog {
     $maxResets = if ($cfg.MaxResets) { [int]$cfg.MaxResets } else { 3 }
     $delay     = if ($null -ne $cfg.InitialDelaySeconds) { [int]$cfg.InitialDelaySeconds } else { 20 }
 
-    # On a good boot the driver reaches Up by itself; give it time first.
-    Start-Sleep -Seconds $delay
-
     $boot  = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
     $since = (Get-Date).AddMinutes(-10)
     if ($boot -gt $since) { $since = $boot.AddSeconds(-5) }
+
+    # On a good boot the driver reaches Up by itself, so normally give it time first.
+    # If a failure is already on record (Code 10 / driver error), act immediately instead.
+    $failedNow = $false
+    foreach ($a in $cfg.Adapters) {
+        $pnp = Get-PnpDevice -InstanceId $a.PnPDeviceID -ErrorAction SilentlyContinue
+        if (-not $pnp) { continue }
+        if ("$($pnp.Status)" -eq 'Error' -or
+            (Test-NicFailureLogged -InstanceId $a.PnPDeviceID -Service $a.Service -Since $since)) {
+            $nic = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object PnPDeviceID -eq $a.PnPDeviceID
+            if (-not $nic -or "$($nic.Status)" -ne 'Up') { $failedNow = $true }
+        }
+    }
+    if ($failedNow) { Write-WatchdogLog 'failure already logged - acting without the initial delay' }
+    else { Start-Sleep -Seconds $delay }
 
     foreach ($a in $cfg.Adapters) {
         $label = "$($a.Name) [$($a.InterfaceDescription)]"
@@ -120,7 +132,7 @@ function Invoke-NicWatchdog {
             $pnp = Get-PnpDevice -InstanceId $a.PnPDeviceID -ErrorAction SilentlyContinue
             if (-not $pnp) { Write-WatchdogLog "$label - device not present"; break }
             $nic = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object PnPDeviceID -eq $a.PnPDeviceID
-            $status = if ($nic) { "$($nic.Status)" } else { 'Not Present' }
+            $status = if (-not $nic) { 'Not Present' } elseif ("$($nic.Status)") { "$($nic.Status)" } else { 'Unknown' }
 
             $logged = $false
             if ($attempt -eq 1 -and $status -ne 'Up') {
@@ -151,7 +163,12 @@ function Invoke-NicWatchdog {
             } catch {
                 Write-WatchdogLog "$label - reset failed: $_"
             }
-            Start-Sleep -Seconds 20
+            # Wait for the link to come back (up to 30 s) instead of a fixed pause.
+            for ($w = 0; $w -lt 15; $w++) {
+                Start-Sleep -Seconds 2
+                $n = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object PnPDeviceID -eq $a.PnPDeviceID
+                if ($n -and "$($n.Status)" -eq 'Up') { break }
+            }
         }
     }
 
